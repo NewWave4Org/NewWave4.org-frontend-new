@@ -11,6 +11,7 @@
 **Spec:** No separate spec. The design was agreed in conversation on 2026-11-21 and is captured in this plan's Architecture and Global Constraints sections.
 
 **Repos:**
+
 - Backend: `../NewWave4.org-backend-new` (tasks B1–B5). It is currently on `feature/auth-hardening`. Start a new branch, `feature/public-form-antispam`, from its integration branch.
 - Frontend: this repo (tasks F1–F4). Branch `feature/public-form-antispam` from `development`, because PRs into `main` are only accepted from `development`.
 
@@ -54,10 +55,12 @@ Package for all new classes: `org.newwave4api.email.antispam`. Tests go in the m
 ### Task B1: Gibberish detector
 
 **Files:**
+
 - Create: `src/main/java/org/newwave4api/email/antispam/GibberishDetector.java`
 - Test: `src/test/java/org/newwave4api/email/antispam/GibberishDetectorTest.java`
 
 **Interfaces:**
+
 - Produces: `static boolean GibberishDetector.looksRandom(String s)` and `static boolean GibberishDetector.allRandom(List<String> texts)`.
 
 - [ ] **Step 1: Write the failing tests.** Use `@ParameterizedTest` with `@ValueSource`.
@@ -76,12 +79,14 @@ Package for all new classes: `org.newwave4api.email.antispam`. Tests go in the m
 ### Task B2: Client IP resolver and rate limiter
 
 **Files:**
+
 - Create: `src/main/java/org/newwave4api/email/antispam/ClientIpResolver.java`
 - Create: `src/main/java/org/newwave4api/email/antispam/ClientIpRateLimiter.java`
 - Modify: `src/main/resources/application.yml` (add `server.forward-headers-strategy: native` and `antispam.client-ip-header`)
 - Test: `src/test/java/org/newwave4api/email/antispam/ClientIpResolverTest.java`, `ClientIpRateLimiterTest.java`
 
 **Interfaces:**
+
 - Produces:
   - `@Component ClientIpResolver(@Value("${antispam.client-ip-header:}") String header)` with `String resolve(HttpServletRequest request)`.
   - `@Component ClientIpRateLimiter` with `boolean tryAcquire(String ip)`. Its package-private constructor is `ClientIpRateLimiter(Clock clock, int maxRequests, Duration window)`. The public `@Autowired` constructor uses `Clock.systemUTC(), 5, Duration.ofMinutes(10)`, the same split as `PartnerRequestThrottle`.
@@ -100,12 +105,14 @@ Package for all new classes: `org.newwave4api.email.antispam`. Tests go in the m
 ### Task B3: Turnstile verifier
 
 **Files:**
+
 - Create: `src/main/java/org/newwave4api/email/antispam/TurnstileProperties.java`
 - Create: `src/main/java/org/newwave4api/email/antispam/TurnstileVerifier.java`
 - Modify: `src/main/resources/application.yml` (add the `antispam.turnstile.*` keys from Global Constraints)
 - Test: `src/test/java/org/newwave4api/email/antispam/TurnstileVerifierTest.java`, `TurnstilePropertiesTest.java`
 
 **Interfaces:**
+
 - Produces:
   - `@ConfigurationProperties("antispam.turnstile") record TurnstileProperties(boolean enabled, String secret)`. Register it with `@EnableConfigurationProperties(TurnstileProperties.class)` on the verifier, or on a small config class in the same package. Validate in the record's compact constructor: throw `IllegalStateException("antispam.turnstile.enabled=true but TURNSTILE_SECRET is empty")` when `enabled` is true and `secret` is blank.
   - `@Component TurnstileVerifier(TurnstileProperties props, RestClient.Builder builder)` with `boolean verify(String token, String remoteIp)`. Build the client from the injected builder with a `SimpleClientHttpRequestFactory` using 3 s connect and read timeouts. Tests bind the same builder to `MockRestServiceServer`.
@@ -125,6 +132,7 @@ Package for all new classes: `org.newwave4api.email.antispam`. Tests go in the m
 ### Task B4: SpamGuard orchestration
 
 **Files:**
+
 - Create: `src/main/java/org/newwave4api/email/antispam/SpamCheck.java`
 - Create: `src/main/java/org/newwave4api/email/antispam/SpamGuard.java`
 - Create: `src/main/java/org/newwave4api/common/exception/CaptchaFailedException.java`
@@ -132,6 +140,7 @@ Package for all new classes: `org.newwave4api.email.antispam`. Tests go in the m
 - Test: `src/test/java/org/newwave4api/email/antispam/SpamGuardTest.java`
 
 **Interfaces:**
+
 - Consumes: `ClientIpRateLimiter.tryAcquire`, `TurnstileVerifier.verify` and `GibberishDetector.allRandom` from B1–B3.
 - Produces:
   - `record SpamCheck(String clientIp, String honeypot, String turnstileToken, List<String> freeText)`.
@@ -151,6 +160,7 @@ Package for all new classes: `org.newwave4api.email.antispam`. Tests go in the m
 ### Task B5: Wire the guard into the three endpoints, plus Helm config
 
 **Files:**
+
 - Modify: `src/main/java/org/newwave4api/email/dto/ContactRequestDto.java`, `BecomePartnerRequestDto.java`, `SubscribeRequestDto.java`
 - Modify: `src/main/java/org/newwave4api/email/controller/EmailController.java` (`sendContactEmail`, `becomePartnerRequest`, `subscribeRequest`)
 - Modify: `src/test/java/org/newwave4api/common/web/WebLayerTestBase.java` (add a `@MockitoBean SpamGuard spamGuard`)
@@ -159,6 +169,7 @@ Package for all new classes: `org.newwave4api.email.antispam`. Tests go in the m
 - Test: `src/test/java/org/newwave4api/email/controller/EmailControllerAntiSpamTest.java` (extends `WebLayerTestBase`)
 
 **Interfaces:**
+
 - Consumes: `SpamGuard.shouldDrop(SpamCheck)` and `ClientIpResolver.resolve(HttpServletRequest)`.
 - Produces: the JSON fields `turnstileToken` and `website` on all three request bodies. The frontend (F3) sends exactly these names.
 
@@ -184,12 +195,14 @@ Package for all new classes: `org.newwave4api.email.antispam`. Tests go in the m
 ### Task F1: Runtime site key
 
 **Files:**
+
 - Modify: `utils/runtime-env.ts` (`PUBLIC_ENV_KEYS`)
 - Modify: `helm/frontend-chart/templates/secret.yaml:17` (the key list) and `helm/frontend-chart/values.yaml:175-177`
 - Modify: `.env.example`, and the `CLAUDE.md` Environment block (document it as optional)
 - Test: `utils/runtime-env.test.ts`, `utils/env.test.ts`
 
 **Interfaces:**
+
 - Produces: `getPublicEnv('NEXT_PUBLIC_TURNSTILE_SITE_KEY'): string | undefined`.
 
 - [ ] **Step 1: Write the failing tests.**
@@ -203,12 +216,14 @@ Package for all new classes: `org.newwave4api.email.antispam`. Tests go in the m
 ### Task F2: TurnstileField and HoneypotField components
 
 **Files:**
+
 - Modify: `package.json` (`npm i @marsidev/react-turnstile`)
 - Create: `components/shared/antispam/TurnstileField.tsx`
 - Create: `components/shared/antispam/HoneypotField.tsx`
 - Test: `components/shared/antispam/TurnstileField.test.tsx`, `HoneypotField.test.tsx`
 
 **Interfaces:**
+
 - Consumes: `getPublicEnv('NEXT_PUBLIC_TURNSTILE_SITE_KEY')` from F1.
 - Produces:
   - `export const isTurnstileEnabled = (): boolean`.
@@ -231,12 +246,14 @@ Package for all new classes: `org.newwave4api.email.antispam`. Tests go in the m
 ### Task F3: Forms API layer carries the anti-spam fields
 
 **Files:**
+
 - Modify: `utils/forms/type/interfaces.ts`, `type/forms-api.interface.ts`, `type/forms-services.interface.ts`, `forms-api.ts`, `forms-services.ts`
 - Modify: `utils/http/enums/api-endpoint.ts` (add `CONTACT = 'mail/contact'`)
 - Modify: `store/froms/action.ts` (`createSubscribe` argument)
 - Test: `utils/forms/forms-api.test.ts`
 
 **Interfaces:**
+
 - Produces:
   - `interface AntiSpamFields { turnstileToken?: string; website?: string }`.
   - `interface ContactRequestDTO extends AntiSpamFields { name: string; email: string; phone?: string; description: string }`.
@@ -257,11 +274,13 @@ Package for all new classes: `org.newwave4api.email.antispam`. Tests go in the m
 ### Task F4: Wire the fields into the three forms
 
 **Files:**
+
 - Modify: `components/contacts/ContactForm.tsx` (switch from `axiosOpenInstance.post('/mail/contact')` to `formsService.sendContact`)
 - Modify: `components/home/PartnerForm.tsx`, `components/layout/SubscribeForm.tsx`
 - Test: `components/contacts/ContactForm.test.tsx`, `components/layout/SubscribeForm.test.tsx`
 
 **Interfaces:**
+
 - Consumes: `TurnstileField`, `HoneypotField` and `isTurnstileEnabled` from F2. `formsService.sendContact`, the `becomeParthner` thunk and the `createSubscribe(SubscribeRequestDTO)` thunk from F3.
 
 - [ ] **Step 1: Write the failing tests.** Mock `TurnstileField` with a component that has a `Get token` button calling `onChange('tok')`. Stub `next-intl`'s `useTranslations` the way existing component tests do (see `components/shared/Button.test.tsx`). For SubscribeForm, mock the store dispatch.
